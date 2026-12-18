@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+base=/mnt/blander
+if [[ $(id -un) != mmdrender ]]; then
+    echo 'Run with runuser -u mmdrender -- /mnt/blander/bin/mmd-render' >&2
+    exit 1
+fi
+umask 077
+export HOME=$base/home TMPDIR=$base/tmp XDG_CACHE_HOME=$base/cache
+export XDG_RUNTIME_DIR=$base/home/runtime
+mkdir -p "$XDG_RUNTIME_DIR"
+export PATH=$base/bin:/usr/bin:/bin
+export LD_LIBRARY_PATH=$base/env/libs/usr/lib/x86_64-linux-gnu
+export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
+export LP_NUM_THREADS=${LP_NUM_THREADS:-8} OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+export PYTHONPATH=$base/env/python PYTHONDONTWRITEBYTECODE=1
+blender=$base/env/blender-5.2.3-linux-x64/blender
+if [[ ${1:-} == --check ]]; then
+    ffmpeg -version | head -n 1
+    exec "$blender" --background --factory-startup --python-use-system-env --python-exit-code 1 --python-expr 'import moderngl, PIL, os; print(os.getuid(), PIL.__version__, moderngl.create_standalone_context(backend="egl",require=430).info["GL_RENDERER"])'
+fi
+if [[ $# != 3 || ! $1 =~ ^[a-zA-Z0-9_-]+$ || ! $2 =~ ^[1-9][0-9]*$ || ! $3 =~ ^[1-9][0-9]*$ || $2 -gt $3 ]]; then
+    echo 'Usage: mmd-render PROJECT FIRST LAST' >&2
+    exit 2
+fi
+cd "$base/projects/$1"
+mkdir -p render
+printf -v stem 'part_%04d_%04d' "$2" "$3"
+exec 9>"render/$stem.lock"
+flock -n 9
+if [[ -e render/$stem.mp4 ]]; then
+    echo "Already rendered $stem" >&2
+    exit 3
+fi
+exec nice -n 10 "$blender" -b "$PWD/concert.blend" -t 4 --python-use-system-env --python-exit-code 1 -P "$PWD/tools/concert.py" -- --egl --cpu-encode --toon --final --ss --audit --movie "$2" "$3" --clip-dir "$PWD/render"

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.renderenv/
+*.blend
+*.blend1
+*.mp4
+*.wav
+*.npz
+*.7z
+*.tar.gz
+.DS_Store
+Thumbs.db
